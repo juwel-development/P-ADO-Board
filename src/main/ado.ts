@@ -1,5 +1,6 @@
 import type { AdoRequest, AdoResult } from '@shared/ipc'
 import { checkRequest } from './guard'
+import { isMock, mockRequest } from './mock'
 import { readConnection, readPat, writeMode } from './settings'
 
 const API_VERSION = '7.1'
@@ -26,6 +27,7 @@ export async function adoRequest(req: AdoRequest): Promise<AdoResult> {
   if (!verdict.allow) return { ok: false, status: 0, message: `Blocked: ${verdict.reason}` }
   // Writes never go to the service hosts or to an org the user is still probing.
   if (verdict.kind !== 'read' && (req.service || req.probe)) return { ok: false, status: 0, message: 'Blocked: unexpected write target.' }
+  if (isMock()) return mockRequest(req)
 
   const dryRun = verdict.kind !== 'read' && mode === 'validate'
   if (dryRun && verdict.kind === 'reorder') {
@@ -87,6 +89,7 @@ export async function adoRequest(req: AdoRequest): Promise<AdoResult> {
 
 /** Fetches an authenticated image (avatar, attachment) — only from the configured org's host. */
 export async function fetchAsset(target: string): Promise<Response> {
+  if (isMock()) return new Response(null, { status: 404 })
   const { orgUrl, pat } = resolveCredentials()
   if (!orgUrl || !pat) return new Response(null, { status: 401 })
   let url: URL

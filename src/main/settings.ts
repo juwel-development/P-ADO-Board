@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Connection, SettingsState } from '@shared/ipc'
 import { parseWriteMode } from './guard'
+import { isMock, MOCK_CONNECTION } from './mock'
 
 const settingsFile = () => join(app.getPath('userData'), 'settings.json')
 const patFile = () => join(app.getPath('userData'), 'pat.bin')
@@ -54,5 +55,6 @@ export function clearPat(): void {
 export const writeMode = () => parseWriteMode(process.env.ADO_BOARD_WRITES ?? devEnv('ADO_BOARD_WRITES') ?? undefined)
 
 export function settingsState(): SettingsState {
+  if (isMock()) return { connection: MOCK_CONNECTION, hasPat: true, writeMode: writeMode() }
   return { connection: readConnection(), hasPat: readPat() !== null, writeMode: writeMode() }
 }

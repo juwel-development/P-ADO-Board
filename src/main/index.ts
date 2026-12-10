@@ -5,7 +5,11 @@ import type { AdoRequest, DescriptionTemplate, NotificationTest, SaveSettingsInp
 import { adoRequest, fetchAsset } from './ado'
 import { clearPat, settingsState, writeConnection, writePat } from './settings'
 import { listTemplates, removeTemplate, saveTemplate, seedTemplates } from './templates'
+import { isMock } from './mock'
 import { loadWatch, saveWatch } from './watch'
+
+// Mock mode keeps its own data folder so it never sees the real connection, PAT or local state.
+if (isMock()) app.setPath('userData', `${app.getPath('userData')}-mock`)
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'ado-asset', privileges: { standard: true, secure: true, supportFetchAPI: true } }
