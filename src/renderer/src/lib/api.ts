@@ -251,6 +251,21 @@ export const getRecentMentionIds = (c: Connection) =>
     }
   }).then((r) => r.workItems.map((w) => w.id))
 
+/**
+ * Runs a WIQL query in the team's context (so `@currentIteration` resolves) and returns the matching
+ * ids in result order. Link queries return relations; their targets are used.
+ */
+export async function runWiql(c: Connection, query: string, top = 1000): Promise<number[]> {
+  const res = await ado<{ workItems?: { id: number }[]; workItemRelations?: { source?: { id: number } | null; target: { id: number } }[] }>({
+    path: `${teamPath(c)}/_apis/wit/wiql`,
+    method: 'POST',
+    query: { $top: top },
+    body: { query }
+  })
+  const ids = res.workItems?.map((w) => w.id) ?? res.workItemRelations?.flatMap((r) => [r.source?.id, r.target.id]) ?? []
+  return [...new Set(ids.filter((id): id is number => typeof id === 'number'))]
+}
+
 export interface Revision {
   id: number
   rev: number

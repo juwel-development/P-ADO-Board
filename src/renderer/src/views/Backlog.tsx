@@ -4,21 +4,21 @@ import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, ChevronRight, Ellip
 import { FilterBar } from '@/components/FilterBar'
 import { Avatar, Button, EmptyState, ErrorState, Kbd, Popover, Skeleton, StatePill, Tag, TypeIcon } from '@/components/ui'
 import { isDone, matchesFilters, type Meta } from '@/lib/model'
-import { useCreateWorkItem, useReorderBacklog } from '@/lib/mutations'
+import { setParent, useCreateWorkItem, useReorderBacklog } from '@/lib/mutations'
 import { currentPosition, moveRelative, moveStep, moveToEdge, type Move } from '@/lib/reorder'
 import { useBacklog, useChildren, useIterations, useMe, useMeta, useTeamDefaults } from '@/lib/queries'
 import { isFiltering, useCanEdit, useUi } from '@/lib/store'
 import type { WorkItem } from '@/lib/types'
 import { cn, fmtNum, sum } from '@/lib/utils'
 
-interface Node {
+export interface Node {
   item: WorkItem
   /** Ancestors are shown for context only; they're not part of this backlog level. */
   context: boolean
   children: Node[]
 }
 
-const GRID = 'grid grid-cols-[minmax(0,1fr)_120px_150px_64px_150px] items-center gap-3'
+export const GRID = 'grid grid-cols-[minmax(0,1fr)_120px_150px_64px_150px] items-center gap-3'
 
 type MoveKind = { kind: 'relative'; target: number; where: 'before' | 'after' } | { kind: 'edge'; edge: 'top' | 'bottom' } | { kind: 'step'; delta: -1 | 1 }
 
@@ -35,8 +35,11 @@ const ReorderCtx = createContext<{
   scopeKey(w: WorkItem, scope?: ChildScope): string
 } | null>(null)
 
+/** Drop position on a row: reorder before/after it, or make the dragged item its child. */
+type DropWhere = 'before' | 'after' | 'inside'
+
 /** Row being dragged and the current drop indicator. */
-const useRowDrag = create<{ item: WorkItem | null; scope: string | null; over: { id: number; where: 'before' | 'after' } | null }>()(
+const useRowDrag = create<{ item: WorkItem | null; scope: string | null; over: { id: number; where: DropWhere } | null }>()(
   () => ({ item: null, scope: null, over: null })
 )
 const endDrag = () => useRowDrag.setState({ item: null, scope: null, over: null })
@@ -187,7 +190,7 @@ export function Backlog() {
   )
 }
 
-const Row = memo(function Row({
+export const Row = memo(function Row({
   node,
   depth,
   meta,
@@ -206,6 +209,7 @@ const Row = memo(function Row({
 }) {
   const { item: w, context } = node
   const reorderCtx = useContext(ReorderCtx)
+  const canEdit = useCanEdit()
   const canMove = (!!reorderable || !!childScope) && !!reorderCtx
   const scope = reorderCtx?.scopeKey(w, childScope)
   const dragging = useRowDrag((s) => s.item?.id === w.id)
@@ -234,7 +238,7 @@ const Row = memo(function Row({
         data-row={w.id}
         tabIndex={canMove ? 0 : undefined}
         onClick={() => openItem(w.id)}
-        draggable={canMove}
+        draggable={canMove || canEdit}
         onDragStart={(e) => {
           e.dataTransfer.effectAllowed = 'move'
           e.dataTransfer.setData('text/plain', String(w.id))
@@ -245,18 +249,35 @@ const Row = memo(function Row({
         onDragEnd={endDrag}
         onDragOver={(e) => {
           const d = useRowDrag.getState()
-          if (!canMove || !d.item || d.item.id === w.id || d.scope !== scope) return
-          e.preventDefault()
-          e.dataTransfer.dropEffect = 'move'
+          if (!d.item || d.item.id === w.id) return
+          // Top/bottom quarter reorders among siblings; the middle makes the dragged item a child.
+          // Across scopes (e.g. onto a row of another level) the whole row is a "make child" target.
+          const canReorder = canMove && d.scope === scope
+          const canNest = canEdit && d.item.parentId !== w.id
           const r = e.currentTarget.getBoundingClientRect()
-          const where = e.clientY < r.top + r.height / 2 ? 'before' : 'after'
+          const y = (e.clientY - r.top) / r.height
+          let where: DropWhere | null = y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'inside'
+          if (where === 'inside' && !canNest) where = canReorder ? (y < 0.5 ? 'before' : 'after') : null
+          else if (where !== 'inside' && !canReorder) where = canNest ? 'inside' : null
+          if (!where) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = where === 'inside' ? 'link' : 'move'
           if (d.over?.id !== w.id || d.over.where !== where) useRowDrag.setState({ over: { id: w.id, where } })
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Element | null) && useRowDrag.getState().over?.id === w.id) useRowDrag.setState({ over: null })
         }}
         onDrop={(e) => {
           const d = useRowDrag.getState()
           endDrag()
-          if (!canMove || !d.item || !d.over || d.item.id === w.id || d.scope !== scope) return
+          if (!d.item || !d.over || d.item.id === w.id) return
           e.preventDefault()
+          if (d.over.where === 'inside') {
+            setParent({ childId: d.item.id, parentId: w.id })
+            if (!context && !expanded) toggle(key)
+            return
+          }
+          if (!canMove || d.scope !== scope) return
           reorderCtx!.move(d.item, { kind: 'relative', target: w.id, where: d.over.where }, childScope)
         }}
         onKeyDown={(e) => {
@@ -273,10 +294,12 @@ const Row = memo(function Row({
           'focus-visible:bg-surface focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-inset',
           selected && 'bg-accent-soft hover:bg-accent-soft',
           context && 'bg-surface-2/40',
-          dragging && 'opacity-40'
+          dragging && 'opacity-40',
+          indicator === 'inside' && 'bg-accent-soft ring-2 ring-accent ring-inset hover:bg-accent-soft'
         )}
+        title={indicator === 'inside' ? 'Drop to make it a child of this item' : undefined}
       >
-        {indicator && (
+        {indicator && indicator !== 'inside' && (
           <span
             className={cn(
               'pointer-events-none absolute inset-x-3 z-10 h-0.5 rounded-full bg-accent',

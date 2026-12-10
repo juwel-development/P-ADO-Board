@@ -188,7 +188,76 @@ const updateRef: { current?: (input: UpdateInput) => void } = {}
 export function useRegisterUndo() {
   const m = useUpdateWorkItem()
   updateRef.current = m.mutate
+  const p = useSetParent()
+  setParentRef.current = p.mutate
 }
+
+// ---- parent / child links -------------------------------------------------------------
+
+export interface SetParentInput {
+  childId: number
+  /** New parent, or `null` to remove the parent link. */
+  parentId: number | null
+  undoable?: boolean
+}
+
+const PARENT_REL = 'System.LinkTypes.Hierarchy-Reverse'
+/** Lists that show hierarchy and must reload after a link change. */
+const HIERARCHY_KINDS = new Set(['children', 'related', 'backlog', 'wiql', 'sprint'])
+
+/**
+ * Makes `childId` a child of `parentId` (replacing its current parent) or unparents it. The child's
+ * relations are read fresh so the right link is removed; the update is guarded by its revision.
+ */
+export function useSetParent() {
+  const qc = useQueryClient()
+  const connection = useUi((s) => s.connection)
+  return useMutation({
+    mutationFn: async (input: SetParentInput) => {
+      if (input.parentId === input.childId) throw new Error('An item can’t be its own parent.')
+      const detail = await api.getWorkItemDetail(connection!, input.childId)
+      const rels = detail.relations ?? []
+      const idx = rels.findIndex((r) => r.rel === PARENT_REL)
+      const oldParent = idx >= 0 ? Number(rels[idx].url.split('/').pop()) : null
+      if (oldParent === input.parentId) return { changed: false as const, oldParent }
+      const ops: PatchOp[] = [{ op: 'test', path: '/rev', value: detail.rev }]
+      if (idx >= 0) ops.push({ op: 'remove', path: `/relations/${idx}` })
+      if (input.parentId !== null) {
+        ops.push({ op: 'add', path: '/relations/-', value: { rel: PARENT_REL, url: api.workItemApiUrl(connection!, input.parentId) } })
+      }
+      const res = await api.updateWorkItem(connection!, input.childId, ops)
+      return { changed: true as const, oldParent, dryRun: res.dryRun }
+    },
+    onError: (err, input) => {
+      const what = input.parentId === null ? `remove the parent of #${input.childId}` : `make #${input.childId} a child of #${input.parentId}`
+      toast({ kind: 'error', message: `Couldn’t ${what}`, detail: describe(err) })
+    },
+    onSuccess: (r, input) => {
+      const label = input.parentId === null ? `#${input.childId} · parent removed` : `#${input.childId} → child of #${input.parentId}`
+      if (!r.changed) return toast({ kind: 'info', message: input.parentId === null ? `#${input.childId} has no parent` : `Already a child of #${input.parentId}` })
+      if (r.dryRun) {
+        toast({ kind: 'info', message: `Validated: ${label}`, detail: 'Azure DevOps accepted the change — nothing was saved (validate mode).' })
+        return
+      }
+      const touched = new Set([input.childId, input.parentId, r.oldParent])
+      void qc.invalidateQueries({
+        predicate: (q) => HIERARCHY_KINDS.has(q.queryKey[3] as string) || (q.queryKey[3] === 'item' && touched.has(q.queryKey[4] as number))
+      })
+      toast({
+        kind: 'success',
+        message: label,
+        action:
+          input.undoable !== false
+            ? { label: 'Undo', run: () => setParentRef.current?.({ childId: input.childId, parentId: r.oldParent, undoable: false }) }
+            : undefined
+      })
+    }
+  })
+}
+
+/** Lets toasts and drag-and-drop (outside a hook) change parents. */
+const setParentRef: { current?: (input: SetParentInput) => void } = {}
+export const setParent = (input: SetParentInput) => setParentRef.current?.(input)
 
 // ---- create -----------------------------------------------------------------------
 

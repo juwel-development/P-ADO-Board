@@ -1,27 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Command } from 'cmdk'
 import { useQueryClient } from '@tanstack/react-query'
-import { BellRing, FileText, Hash, Inbox, Kanban, Monitor, Moon, PanelLeft, Plus, RefreshCw, Settings, Sun } from 'lucide-react'
-import { useIterations, useMeta } from '@/lib/queries'
-import { useUi } from '@/lib/store'
+import { BellRing, FileText, Hash, Inbox, Kanban, ListFilter, Monitor, Moon, PanelLeft, Plus, RefreshCw, Settings, Sun } from 'lucide-react'
+import { useCachedItems, useIterations, useMeta } from '@/lib/queries'
+import { connectionScope, useUi } from '@/lib/store'
 import { checkNow } from '@/lib/watch'
-import type { WorkItem } from '@/lib/types'
 import { Kbd, TypeIcon } from './ui'
-
-/** All work items currently in the query cache (sprint + backlog + linked), deduplicated. */
-function useCachedItems(open: boolean): WorkItem[] {
-  const qc = useQueryClient()
-  return useMemo(() => {
-    if (!open) return []
-    const seen = new Map<number, WorkItem>()
-    for (const [, data] of qc.getQueriesData<unknown>({})) {
-      const d = data as { items?: WorkItem[]; outsideParents?: WorkItem[]; ancestors?: WorkItem[] } | WorkItem[] | undefined
-      const lists = Array.isArray(d) ? [d] : [d?.items, d?.outsideParents, d?.ancestors]
-      for (const l of lists) for (const w of l ?? []) if (w && typeof w === 'object' && 'title' in w) seen.set(w.id, w)
-    }
-    return [...seen.values()]
-  }, [qc, open])
-}
 
 export function CommandPalette() {
   const ui = useUi()
@@ -110,9 +94,19 @@ export function CommandPalette() {
                 {l.name} backlog
               </Item>
             ))}
+            {ui.queries
+              .filter((q) => q.scope === connectionScope(ui.connection))
+              .map((q) => (
+                <Item key={q.id} value={`view query ${q.name}`} onSelect={run(() => ui.openQuery(q.id))} icon={<ListFilter size={14} />}>
+                  {q.name}
+                </Item>
+              ))}
           </Command.Group>
 
           <Command.Group heading="Actions">
+            <Item value="new custom view query wiql" onSelect={run(() => ui.editQuery('new'))} icon={<ListFilter size={14} />}>
+              New custom view…
+            </Item>
             {ui.writeMode !== 'off' && (
               <Item value="new create work item add" onSelect={run(() => ui.openCreate({}))} icon={<Plus size={14} />} kbd="C">
                 New work item…

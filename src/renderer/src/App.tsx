@@ -5,6 +5,7 @@ import type { SettingsState } from '@shared/ipc'
 import { CommandPalette } from './components/CommandPalette'
 import { ConnectForm } from './components/ConnectForm'
 import { CreateDialog } from './components/CreateDialog'
+import { QueryEditorDialog } from './components/QueryEditor'
 import { NotificationPrompt } from './components/NotificationSetup'
 import { Sidebar } from './components/Sidebar'
 import { Spinner } from './components/ui'
@@ -20,6 +21,7 @@ import { cn } from './lib/utils'
 import { Backlog } from './views/Backlog'
 import { Inbox } from './views/Inbox'
 import { PullRequests } from './views/PullRequests'
+import { QueryView } from './views/QueryView'
 import { SprintBoard } from './views/SprintBoard'
 
 function useTheme() {
@@ -159,12 +161,13 @@ function Shell() {
         </div>
         <NotificationPrompt />
         <div className="min-h-0 flex-1">
-          {ui.view === 'board' ? <SprintBoard /> : ui.view === 'inbox' ? <Inbox /> : ui.view === 'repo' ? <PullRequests /> : <Backlog />}
+          {ui.view === 'board' ? <SprintBoard /> : ui.view === 'inbox' ? <Inbox /> : ui.view === 'repo' ? <PullRequests /> : ui.view === 'query' ? <QueryView /> : <Backlog />}
         </div>
       </main>
       <WorkItemDrawer />
       <CreateDialog />
       <TemplatesDialog />
+      <QueryEditorDialog />
       <Toaster />
       <CommandPalette />
     </div>

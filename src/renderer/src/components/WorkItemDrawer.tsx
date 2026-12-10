@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Bell, BellOff, Check, Copy, GitBranch, Link2, MessageCircle, Pencil, Plus, X } from 'lucide-react'
+import { ArrowUpRight, Bell, BellOff, Check, Copy, CornerLeftUp, GitBranch, Link2, ListPlus, MessageCircle, Pencil, Plus, Unlink, X } from 'lucide-react'
 import { workItemWebUrl } from '@/lib/api'
 import type { Meta } from '@/lib/model'
 import { isTaskLevel, stateInfo, typeColor, typeHasField } from '@/lib/model'
-import { identityValue, useAddComment, useUpdateWorkItem, type FieldChange } from '@/lib/mutations'
+import { identityValue, setParent, useAddComment, useUpdateWorkItem, type FieldChange } from '@/lib/mutations'
 import { useAllowedValues, useComments, useIterations, useMeta, useRelatedItems, useTeamDefaults, useWorkItem } from '@/lib/queries'
 import { useCanEdit, useUi } from '@/lib/store'
 import type { Identity, WorkItem } from '@/lib/types'
@@ -14,6 +14,7 @@ import { EditableTitle, EditableValue, MarkdownEditor, NumberField, PersonSelect
 import { htmlToMarkdown } from '@/lib/richtext'
 import { RichText } from './RichText'
 import { TemplatePicker } from './Templates'
+import { WorkItemPicker } from './WorkItemPicker'
 import { Avatar, Button, ErrorState, Skeleton, StatePill, TypeIcon } from './ui'
 
 const RICH_FIELDS: [string, string][] = [
@@ -338,15 +339,51 @@ function DrawerBody({ id }: { id: number }) {
               icon={<Link2 size={13} />}
               action={
                 canEdit && (
-                  <Button className="h-6 text-[11.5px]" onClick={() => openCreate({ parentId: id, iterationPath })}>
-                    <Plus size={12} /> Add child
-                  </Button>
+                  <span className="flex items-center gap-0.5">
+                    <WorkItemPicker
+                      exclude={[id, ...parentIds, ...childIds]}
+                      placeholder={parentIds.length ? 'Move under another parent…' : 'Find the parent by title or #id'}
+                      onPick={(w) => setParent({ childId: id, parentId: w.id })}
+                      trigger={(open, toggle) => (
+                        <Button className="h-6 text-[11.5px]" active={open} onClick={toggle} title="Link this item under an existing parent">
+                          <CornerLeftUp size={12} /> {parentIds.length ? 'Change parent' : 'Set parent'}
+                        </Button>
+                      )}
+                    />
+                    <WorkItemPicker
+                      exclude={[id, ...parentIds, ...childIds]}
+                      placeholder="Find an existing item by title or #id"
+                      onPick={(w) => setParent({ childId: w.id, parentId: id })}
+                      trigger={(open, toggle) => (
+                        <Button className="h-6 text-[11.5px]" active={open} onClick={toggle} title="Link an existing work item as a child">
+                          <ListPlus size={12} /> Add existing child
+                        </Button>
+                      )}
+                    />
+                    <Button className="h-6 text-[11.5px]" onClick={() => openCreate({ parentId: id, iterationPath })} title="Create a new child item">
+                      <Plus size={12} /> New child
+                    </Button>
+                  </span>
                 )
               }
             >
               {parentIds.length + childIds.length + relatedIds.length === 0 && <div className="text-[12.5px] text-faint">No linked work items.</div>}
-              <LinkGroup label="Parent" ids={parentIds} byId={linkedById} meta={meta} onOpen={openItem} />
-              <LinkGroup label="Children" ids={childIds} byId={linkedById} meta={meta} onOpen={openItem} />
+              <LinkGroup
+                label="Parent"
+                ids={parentIds}
+                byId={linkedById}
+                meta={meta}
+                onOpen={openItem}
+                onUnlink={canEdit ? () => setParent({ childId: id, parentId: null }) : undefined}
+              />
+              <LinkGroup
+                label="Children"
+                ids={childIds}
+                byId={linkedById}
+                meta={meta}
+                onOpen={openItem}
+                onUnlink={canEdit ? (cid) => setParent({ childId: cid, parentId: null }) : undefined}
+              />
               <LinkGroup label="Related" ids={relatedIds} byId={linkedById} meta={meta} onOpen={openItem} />
             </Section>
             {artifacts.length > 0 && (
@@ -590,13 +627,16 @@ function LinkGroup({
   ids,
   byId,
   meta,
-  onOpen
+  onOpen,
+  onUnlink
 }: {
   label: string
   ids: number[]
   byId: Map<number, WorkItem>
   meta: Meta
   onOpen(id: number): void
+  /** Shows a remove-link button on hover. */
+  onUnlink?(id: number): void
 }) {
   if (!ids.length) return null
   return (
@@ -609,7 +649,7 @@ function LinkGroup({
             <button
               key={lid}
               onClick={() => onOpen(lid)}
-              className="flex w-full items-center gap-2 border-b border-line px-3 py-2 text-left last:border-b-0 hover:bg-surface-2"
+              className="group flex w-full items-center gap-2 border-b border-line px-3 py-2 text-left last:border-b-0 hover:bg-surface-2"
             >
               {w ? <TypeIcon meta={meta} type={w.type} /> : <span className="size-3.5" />}
               <span className="font-mono text-[11px] text-faint">{lid}</span>
@@ -618,6 +658,16 @@ function LinkGroup({
               {w && (
                 <span className="text-[11px] text-faint" title={stateInfo(meta, w.type, w.state).category}>
                   <Avatar who={w.assignedTo} size={18} />
+                </span>
+              )}
+              {onUnlink && (
+                <span
+                  role="button"
+                  title="Remove this parent/child link (the item itself is kept)"
+                  onClick={(e) => (e.stopPropagation(), onUnlink(lid))}
+                  className="rounded p-0.5 text-faint opacity-0 group-hover:opacity-100 hover:bg-surface-3 hover:text-fg"
+                >
+                  <Unlink size={13} />
                 </span>
               )}
             </button>

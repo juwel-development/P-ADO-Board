@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import clsx, { type ClassValue } from 'clsx'
 
 export const cn = (...v: ClassValue[]) => clsx(v)
@@ -60,3 +61,13 @@ export const sum = (xs: (number | undefined)[]) => xs.reduce<number>((a, b) => a
 export const fmtNum = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
 
 export const pluralize = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** `value`, updated only after it stopped changing for `ms`. */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [v, setV] = useState(value)
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms)
+    return () => clearTimeout(t)
+  }, [value, ms])
+  return v
+}

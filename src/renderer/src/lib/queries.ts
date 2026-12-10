@@ -1,4 +1,5 @@
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useMemo } from 'react'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from './api'
 import { buildMeta, deriveColumns, isTaskLevel, type Meta } from './model'
 import { useUi } from './store'
@@ -89,6 +90,23 @@ export function useBacklog(levelId: string | null, meta: Meta | undefined, withP
         }
       }
       return { ids, items, ancestors }
+    }
+  })
+}
+
+/** Runs a stored query's WIQL and loads the matching work items (in query order). */
+export function useWiqlItems(wiql: string | null, meta: Meta | undefined, opts: { top?: number; enabled?: boolean } = {}) {
+  const c = useConn()
+  return useQuery({
+    queryKey: key('wiql', wiql, opts.top),
+    enabled: !!c && !!wiql && !!meta && opts.enabled !== false,
+    refetchInterval: 5 * 60_000,
+    retry: false,
+    queryFn: async () => {
+      const ids = await api.runWiql(c!, wiql!, opts.top)
+      const items = await api.getWorkItems(c!, ids, meta!.fieldMap, meta!.fields)
+      const rank = new Map(ids.map((id, i) => [id, i]))
+      return { ids, items: items.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0)) }
     }
   })
 }
@@ -199,4 +217,37 @@ export function useAllowedValues(type: string | undefined, field: string | undef
     staleTime: 60 * 60_000,
     queryFn: () => api.getAllowedValues(c!, type!, field!).catch(() => [])
   })
+}
+
+/**
+ * True for normalized work items. The cache also holds other objects with a `title` (pull requests,
+ * inbox revisions) that lack work item fields and must not be treated as one.
+ */
+function isWorkItem(w: unknown): w is WorkItem {
+  const x = w as Partial<WorkItem> | null
+  return (
+    !!x &&
+    typeof x === 'object' &&
+    typeof x.id === 'number' &&
+    typeof x.title === 'string' &&
+    typeof x.type === 'string' &&
+    typeof x.state === 'string' &&
+    typeof x.changedDate === 'string' &&
+    Array.isArray(x.tags)
+  )
+}
+
+/** All work items currently in the query cache (sprint + backlog + linked), deduplicated. */
+export function useCachedItems(open: boolean): WorkItem[] {
+  const qc = useQueryClient()
+  return useMemo(() => {
+    if (!open) return []
+    const seen = new Map<number, WorkItem>()
+    for (const [, data] of qc.getQueriesData<unknown>({})) {
+      const d = data as { items?: WorkItem[]; outsideParents?: WorkItem[]; ancestors?: WorkItem[] } | WorkItem[] | undefined
+      const lists = Array.isArray(d) ? [d] : [d?.items, d?.outsideParents, d?.ancestors]
+      for (const l of lists) for (const w of l ?? []) if (isWorkItem(w)) seen.set(w.id, w)
+    }
+    return [...seen.values()]
+  }, [qc, open])
 }

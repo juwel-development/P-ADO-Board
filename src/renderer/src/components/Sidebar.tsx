@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, Command, Eye, FileText, FolderGit2, Inbox, Kanban, Monitor, Moon, PanelLeftClose, Plus, Settings, ShieldCheck, Sun } from 'lucide-react'
+import { ChevronDown, ChevronRight, Command, Eye, FileText, FolderGit2, Inbox, Kanban, ListFilter, Monitor, Pencil, Moon, PanelLeftClose, Plus, Settings, ShieldCheck, Sun } from 'lucide-react'
 import type { WriteMode } from '@shared/ipc'
 import type { FollowedRepo } from '@/lib/pulls'
 import type { PullRequest } from '@/lib/api'
 import { useIterations, useMe, useMeta, usePullRequestsOf } from '@/lib/queries'
-import { useUi, type ThemePref } from '@/lib/store'
+import { connectionScope, useUi, type StoredQuery, type ThemePref } from '@/lib/store'
 import type { Iteration } from '@/lib/types'
 import { cn, formatDate } from '@/lib/utils'
 import { useUnreadCount, useWatch } from '@/lib/watch'
@@ -25,6 +25,8 @@ export function Sidebar() {
     .map((repo, i) => ({ repo, prs: pulls[i]?.data }))
     .sort((a, b) => (b.prs?.length ?? -1) - (a.prs?.length ?? -1) || a.repo.name.localeCompare(b.repo.name))
   const isMac = window.ado.platform === 'darwin'
+  const scope = connectionScope(ui.connection)
+  const queries = ui.queries.filter((q) => q.scope === scope)
 
   const list = iterations.data ?? []
   const current = list.filter((i) => i.attributes.timeFrame === 'current')
@@ -95,6 +97,18 @@ export function Sidebar() {
                 </NavItem>
               ))
             : [0, 1, 2].map((i) => <Skeleton key={i} className="mx-2 my-2 h-4" />)}
+          {queries.map((q) => (
+            <QueryItem key={q.id} q={q} />
+          ))}
+          <button
+            onClick={() => ui.editQuery('new')}
+            className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[12.5px] text-faint hover:bg-surface-2 hover:text-fg"
+          >
+            <span className="grid w-4 place-items-center">
+              <Plus size={13} />
+            </span>
+            New custom view
+          </button>
         </Section>
 
         <Section title="Sprints">
@@ -219,6 +233,29 @@ function SprintItem({ it, badge, muted }: { it: Iteration; badge?: string; muted
       }
     >
       {it.name}
+    </NavItem>
+  )
+}
+
+function QueryItem({ q }: { q: StoredQuery }) {
+  const ui = useUi()
+  return (
+    <NavItem
+      active={ui.view === 'query' && ui.queryId === q.id}
+      onClick={() => ui.openQuery(q.id)}
+      icon={<ListFilter size={14} className="text-accent" />}
+      trailing={
+        <span
+          role="button"
+          title="Edit query"
+          onClick={(e) => (e.stopPropagation(), ui.editQuery(q.id))}
+          className="rounded p-0.5 text-faint opacity-0 group-hover:opacity-100 hover:bg-surface-3 hover:text-fg"
+        >
+          <Pencil size={12} />
+        </span>
+      }
+    >
+      {q.name}
     </NavItem>
   )
 }
